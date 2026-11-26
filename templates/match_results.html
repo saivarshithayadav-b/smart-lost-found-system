@@ -1,10 +1,10 @@
+
 <!DOCTYPE html>
 <html lang="en">
 
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-
     <title>Potential Matches</title>
 
     <style>
@@ -165,7 +165,6 @@
         }
 
         @media (max-width: 700px) {
-
             body {
                 margin: 15px;
             }
@@ -189,21 +188,25 @@
             }
         }
     </style>
-
 </head>
 
 <body>
 
     <h1>Potential Matches</h1>
 
-    {% if matching_results %}
+    {% set potential_matches = matching_results
+        | selectattr("decision", "equalto", "Potential Match")
+        | list
+    %}
+
+    {% if potential_matches %}
 
         <p class="intro">
-            We found {{ matching_results|length }}
+            We found {{ potential_matches|length }}
             nearby potential match(es) for your lost item.
         </p>
 
-        {% for result in matching_results %}
+        {% for result in potential_matches %}
 
             <div class="match-card">
 
@@ -213,11 +216,7 @@
                     {{ result["found_item_name"] }}
                 </h2>
 
-                <!-- ================= IMAGES ================= -->
-
                 <div class="images">
-
-                    <!-- LOST ITEM IMAGE -->
 
                     <div class="image-box">
 
@@ -242,9 +241,6 @@
                         {% endif %}
 
                     </div>
-
-
-                    <!-- FOUND ITEM IMAGE -->
 
                     <div class="image-box">
 
@@ -272,16 +268,10 @@
 
                 </div>
 
-
-                <!-- ================= DISTANCE ================= -->
-
                 <p class="distance">
                     <strong>Distance:</strong>
                     {{ result["distance_km"] }} km
                 </p>
-
-
-                <!-- ================= SCORES ================= -->
 
                 <div class="scores">
 
@@ -334,23 +324,15 @@
 
                 </div>
 
-
-                <!-- ================= DECISION ================= -->
-
                 <h2 class="decision">
                     {{ result["decision"] }}
                 </h2>
-
-
-                <!-- ================= VERIFICATION ================= -->
 
                 {% if result["decision"] == "Potential Match" %}
 
                     <div class="verification">
 
-                        <h3>
-                            Please verify this match
-                        </h3>
+                        <h3>Please verify this match</h3>
 
                         <p>
                             Compare the two images above and
@@ -417,10 +399,7 @@
 
     <br>
 
-    <a
-        href="/"
-        class="back-link"
-    >
+    <a href="/" class="back-link">
         ← Back to Home
     </a>
 

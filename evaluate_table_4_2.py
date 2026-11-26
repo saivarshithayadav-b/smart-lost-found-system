@@ -1,3 +1,4 @@
+
 import csv
 import getpass
 import os
@@ -11,6 +12,13 @@ from matching.image_match import image_similarity
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 UPLOAD_DIR = os.path.join(BASE_DIR, "uploads")
 THRESHOLD = 0.70
+
+POSITIVE_PAIRS = {
+    (20, 13),
+    (21, 14),
+    (22, 17),
+    (33, 27)
+}
 
 def image_path(name):
     if not name:
@@ -54,7 +62,7 @@ def main():
 
     for i, lost in enumerate(lost_items, 1):
         for found in found_items:
-            actual = int(lost["id"] == 33 and found["id"] == 27)
+            actual = int((lost["id"], found["id"]) in POSITIVE_PAIRS)
 
             meta = match_metadata(lost, found)["metadata_score"]
             text = text_similarity(
@@ -129,11 +137,10 @@ def main():
               f"{rec * 100:9.2f}% {f1 * 100:9.2f}%")
 
     print(f"\nTotal pairs: {len(rows)}")
-    print("Positive labels: 1 (Lost ID 33 -> Found ID 27)")
-    print(f"Negative labels: {len(rows) - 1} (all other pairs, as confirmed)")
+    print(f"Positive labels: {sum(r['actual_match'] for r in rows)}")
+    print(f"Negative labels: {len(rows) - sum(r['actual_match'] for r in rows)}")
     print(f"Results saved to: {csv_path}")
-    print("\nNOTE: These metrics use one positive pair and all other pairs as negatives.")
-    print("They are preliminary and depend on the correctness of those labels.")
+    print("\nNOTE: Metrics use four positive labels and all remaining pairs as negatives.")
 
 if __name__ == "__main__":
     main()

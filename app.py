@@ -601,6 +601,8 @@ def lost_item():
         for result in matching_results:
             found_item_id = result.get("found_item_id")
             final_score = result.get("final_score", 0)
+            if result.get("decision") != "Potential Match":
+                continue
             if not found_item_id:
                 print("Matcher result is missing found_item_id:", result)
                 continue
@@ -691,78 +693,119 @@ def lost_item():
 
 
 # MATCH RESULTS
+
+# MATCH RESULTS
 @app.route("/match-results")
 def match_results():
     if "user_id" not in session:
         return redirect(url_for("login"))
 
+    MATCH_THRESHOLD = 0.7
+    user_id = session["user_id"]
     matching_results = session.get("matching_results", []) or []
     lost_item_id = session.get("lost_item_id")
-    lost_image = None
-    lost_item_name = "Your reported item"
 
-    if lost_item_id:
-        connection = get_db_connection()
-        cursor = connection.cursor(dictionary=True)
-        try:
-            cursor.execute(
-                "SELECT image_path, item_name FROM lost_items WHERE id = %s AND user_id = %s",
-                (lost_item_id, session["user_id"])
-            )
-            lost_item = cursor.fetchone()
-            if not lost_item:
-                return "You are not authorized to view these potential matches.", 403
-            lost_image = lost_item.get("image_path")
-            lost_item_name = lost_item.get("item_name") or lost_item_name
-        finally:
-            cursor.close()
-            connection.close()
+    connection = get_db_connection()
+    cursor = connection.cursor(dictionary=True)
 
-    for result in matching_results:
-        # Match engines may use different score key names. Normalize it for the UI.
-        score = result.get("final_score", result.get("match_score", result.get("score")))
-        result["final_score"] = score
-        result["lost_item_image"] = lost_image
-        result["lost_item_name"] = lost_item_name
-        result["found_item_image"] = None
-        result["found_owner_name"] = None
-        result["found_owner_id"] = None
-        result["found_item_name"] = result.get("found_item_name") or result.get("item_name") or "Found item"
+    try:
+        lost_image = None
+        lost_item_name = "Your reported item"
 
-        found_item_id = result.get("found_item_id")
-        if not found_item_id:
-            continue
-        if result.get("decision") != "Potential Match":
-            continue
-
-        connection = get_db_connection()
-        cursor = connection.cursor(dictionary=True)
-        try:
+        if lost_item_id:
             cursor.execute(
                 """
-                SELECT f.image_path, f.item_name, f.user_id, u.name AS owner_name
+                SELECT image_path, item_name
+                FROM lost_items
+                WHERE id = %s AND user_id = %s
+                """,
+                (lost_item_id, user_id)
+            )
+            lost_item = cursor.fetchone()
+
+            if not lost_item:
+                return "You are not authorized to view these potential matches.", 403
+
+            lost_image = lost_item.get("image_path")
+            lost_item_name = lost_item.get("item_name") or lost_item_name
+
+        valid_results = []
+
+        for result in matching_results:
+            score = result.get(
+                "final_score",
+                result.get("match_score", result.get("score"))
+            )
+
+            try:
+                score = float(score)
+            except (TypeError, ValueError):
+                continue
+
+            if score < MATCH_THRESHOLD:
+                continue
+
+            found_item_id = result.get("found_item_id")
+            if not found_item_id:
+                continue
+
+            result["final_score"] = score
+            valid_results.append(result)
+
+        found_ids = list(set(
+            result["found_item_id"] for result in valid_results
+        ))
+
+        found_items = {}
+
+        if found_ids:
+            placeholders = ",".join(["%s"] * len(found_ids))
+
+            cursor.execute(
+                f"""
+                SELECT f.id, f.image_path, f.item_name,
+                       f.user_id, u.name AS owner_name
                 FROM found_items f
                 JOIN users u ON u.id = f.user_id
-                WHERE f.id = %s
+                WHERE f.id IN ({placeholders})
                 AND f.user_id != %s
                 """,
-                (found_item_id, session["user_id"])
+                tuple(found_ids) + (user_id,)
             )
-            found_item = cursor.fetchone()
-            if found_item:
-                result["found_item_image"] = found_item.get("image_path")
-                result["found_item_name"] = found_item.get("item_name") or result["found_item_name"]
-                result["found_owner_name"] = found_item.get("owner_name")
-                result["found_owner_id"] = found_item.get("user_id")
-        finally:
-            cursor.close()
-            connection.close()
+
+            found_items = {
+                item["id"]: item for item in cursor.fetchall()
+            }
+
+        matching_results = []
+
+        for result in valid_results:
+            found_item = found_items.get(result["found_item_id"])
+
+            if not found_item:
+                continue
+
+            result["lost_item_image"] = lost_image
+            result["lost_item_name"] = lost_item_name
+            result["found_item_image"] = found_item.get("image_path")
+            result["found_item_name"] = (
+                found_item.get("item_name") or "Found item"
+            )
+            result["found_owner_name"] = found_item.get("owner_name")
+            result["found_owner_id"] = found_item.get("user_id")
+
+            matching_results.append(result)
+
+    finally:
+        cursor.close()
+        connection.close()
 
     return render_template(
         "match_results.html",
         matching_results=matching_results,
         lost_item_id=lost_item_id
     )
+
 
 
 # VIEW A USER'S PUBLIC PROFILE FROM A POTENTIAL MATCH
